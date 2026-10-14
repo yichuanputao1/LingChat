@@ -105,7 +105,27 @@
       </template>
 
       <SettingsLlmProviders v-if="section === 'llm'" />
-      <SettingsTts v-else-if="section === 'tts'" />
+      <div v-else-if="section === 'tts'">
+        <!-- TTS 子区块：内置本地 TTS / Sherpa-ONNX -->
+        <div class="mb-5 flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            :class="ttsSection === 'tts' ? 'stage-btn-primary' : 'stage-btn'"
+            @click="ttsSection = 'tts'"
+          >
+            {{ $t("advance.tabs.tts") }}
+          </button>
+          <button
+            type="button"
+            :class="ttsSection === 'sherpa' ? 'stage-btn-primary' : 'stage-btn'"
+            @click="ttsSection = 'sherpa'"
+          >
+            {{ $t("settings.sherpa.title") }}
+          </button>
+        </div>
+        <SettingsTts v-show="ttsSection === 'tts'" />
+        <SettingsSherpa v-show="ttsSection === 'sherpa'" />
+      </div>
       <SettingsAsr v-else-if="section === 'asr'" />
       <SettingsTools v-else-if="section === 'tools'" />
       <SettingsCast v-else-if="section === 'cast'" />
@@ -139,6 +159,7 @@ import GlassSplit from "@/components/ui/GlassSplit.vue";
 import { useUIStore } from "@/stores/modules/ui/ui";
 import SettingsLlmProviders from "./SettingsLlmProviders.vue";
 import SettingsTts from "./SettingsTts.vue";
+import SettingsSherpa from "./SettingsSherpa.vue";
 import SettingsAsr from "./SettingsAsr.vue";
 import SettingsTools from "./SettingsTools.vue";
 import SettingsCast from "./SettingsCast.vue";
@@ -179,6 +200,9 @@ const section = computed({
 /** 窄屏下目录与正文分屏显示 */
 const narrowView = ref<"menu" | "main">("menu");
 watch(section, () => (narrowView.value = "main"));
+
+/** TTS 分区内的子区块 */
+const ttsSection = ref<"tts" | "sherpa">("tts");
 
 function openSection(key: string) {
   section.value = key;
