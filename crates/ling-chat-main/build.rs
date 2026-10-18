@@ -13,4 +13,50 @@ fn main() {
             "cargo:rustc-link-arg=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
         );
     }
+
+    emit_sherpa_provider();
+}
+
+/// 发射编译期常量 `SHERPA_ONNX_PROVIDER`（`dml` / `cpu`），供
+/// `adapters/sherpa_onnx.rs` 判断「链接进来的这套 sherpa-onnx 到底会不会用 DirectML」。
+///
+/// 判定依据是 `SHERPA_ONNX_LIB_DIR` 里那份 `sherpa-build.json` —— 由
+/// scripts/build-desktop-sherpa-dml.mjs 在自编 DirectML 版时写出。以**实际链接的库**
+/// 为准：目录里带标记才算 DirectML 版；没有标记（上游 build.rs 自己下官方 CPU 包，或者
+/// 没走 `pnpm tauri:build:win` 而直接 cargo build）一律按 CPU 处理 —— 官方包没编
+/// DirectML，把 provider 交给 sherpa 只会静默回落，等于给用户一个假的开关。
+fn emit_sherpa_provider() {
+    println!("cargo:rerun-if-env-changed=SHERPA_ONNX_LIB_DIR");
+
+    let lib_dir = std::env::var_os("SHERPA_ONNX_LIB_DIR").map(std::path::PathBuf::from);
+    let provider = lib_dir
+        .as_ref()
+        .map(|dir| dir.join("sherpa-build.json"))
+        .filter(|marker| marker.is_file())
+        .and_then(|marker| std::fs::read_to_string(marker).ok())
+        .and_then(|text| parse_sherpa_build_provider(&text));
+
+    let provider = match provider.as_deref() {
+        Some("dml") => "dml",
+        Some(other) => {
+            println!(
+                "cargo:warning=sherpa-build.json 里的 provider={other} 无法识别，本次按 CPU 处理"
+            );
+            "cpu"
+        },
+        None => "cpu",
+    };
+
+    println!("cargo:rustc-env=SHERPA_ONNX_PROVIDER={provider}");
+}
+
+/// 从 sherpa-build.json 里抠出 `provider` 的值。
+/// 只有一个键要读，不值得为它给 build.rs 引 JSON 依赖。
+fn parse_sherpa_build_provider(text: &str) -> Option<String> {
+    const KEY: &str = "\"provider\"";
+    let rest = &text[text.find(KEY)? + KEY.len()..];
+    let rest = rest[rest.find(':')? + 1..].trim_start();
+    let rest = rest.strip_prefix('"')?;
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
 }

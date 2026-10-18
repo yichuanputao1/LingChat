@@ -1879,6 +1879,8 @@ export default {
     language: "語言",
     voice: "音色",
     useGpu: "GPU 推理",
+    useGpuWindowsHint:
+      "需要 DirectML 版構建（pnpm tauri:build:win）才會真正走 GPU，否則自動按 CPU 運行。",
     parameters: "參數",
     speed: "語速",
     zeroShot: "零樣本聲音克隆",
