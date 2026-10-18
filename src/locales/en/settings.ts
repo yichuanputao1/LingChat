@@ -1737,6 +1737,8 @@ export default {
     language: "Language",
     voice: "Voice",
     useGpu: "GPU inference",
+    useGpuWindowsHint:
+      "Requires a DirectML build (pnpm tauri:build:win) to actually use the GPU; otherwise it runs on CPU.",
     parameters: "Parameters",
     speed: "Speed",
     zeroShot: "Zero-shot Voice Cloning",

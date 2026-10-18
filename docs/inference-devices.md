@@ -253,11 +253,79 @@ WebGPU EP 的 `deviceId` 选项是否被 ORT 采纳需真机双显卡复核—�
 
 ## 8. 相关代码位置
 
-| 内容        | 路径                                                                                           |
-| ----------- | ---------------------------------------------------------------------------------------------- |
-| 枚举 / 解析 | `crates/ling-chat-main/src/utils/device.rs`                                                    |
-| 后端命令    | `crates/ling-chat-main/src/ai_service/tts/local/mod.rs`（`tts_local_list_devices` 等）         |
-| EP 组装     | `sbv2_core`（git 依赖 shadow01a/sbv2-api）的 `src/model.rs`（`webgpu` 分支，`with_device_id`） |
-| 前端选择器  | `src/components/settings/pages/SettingsTts.vue`                                                |
-| 依赖        | `crates/ling-chat-main/Cargo.toml`（Windows target `windows` DXGI / Linux target `ash`）       |
-| Dawn 分发   | `src-tauri/build.rs`、`scripts/prepare-linux-libs.mjs`、`src-tauri/tauri.linux.conf.json`      |
+| 内容              | 路径                                                                                                                                |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 枚举 / 解析       | `crates/ling-chat-main/src/utils/device.rs`                                                                                         |
+| 后端命令          | `crates/ling-chat-main/src/ai_service/tts/local/mod.rs`（`tts_local_list_devices` 等）                                              |
+| EP 组装           | `sbv2_core`（git 依赖 shadow01a/sbv2-api）的 `src/model.rs`（`webgpu` 分支，`with_device_id`）                                      |
+| 前端选择器        | `src/components/settings/pages/SettingsTts.vue`                                                                                     |
+| 依赖              | `crates/ling-chat-main/Cargo.toml`（Windows target `windows` DXGI / Linux target `ash`）                                            |
+| Dawn / 运行库分发 | `src-tauri/build.rs`、`scripts/prepare-linux-libs.mjs`、`scripts/stage-desktop-runtime-libs.mjs`、`src-tauri/tauri.linux.conf.json` |
+
+## 9. 桌面端 sherpa-onnx 的推理后端
+
+sherpa-onnx（ZipVoice / Matcha / Kokoro 这些 TTS）与上面 sbv2 那条线是两套东西：它的
+执行提供方是**编译期编进库里的**（`csrc/session.cc` 里按 `SHERPA_ONNX_ENABLE_*` 走），
+所以「用哪个后端」取决于链接进来的是哪份库，而不是运行期配置：
+
+| 平台         | 后端         | 说明                                                                                               |
+| ------------ | ------------ | -------------------------------------------------------------------------------------------------- |
+| Android      | `nnapi`      | 官方 `-android` 包按 API 21 编，NNAPI 需要 27+，实测会被降级回 CPU（见 docs/android/migration.md） |
+| iOS / macOS  | `coreml`     | Apple 上 CoreML 编译期默认开启                                                                     |
+| Windows      | `dml` 或 CPU | 只有用 `pnpm tauri:build:win` 自编的 DirectML 版才是 `dml`，见 9.1                                 |
+| Linux x86_64 | CPU          | 官方预编译包未编 GPU 后端                                                                          |
+
+编译期常量 `SHERPA_ONNX_PROVIDER`（`dml` / `cpu`）由 `crates/ling-chat-main/build.rs`
+发射：它读 `SHERPA_ONNX_LIB_DIR` 里的 `sherpa-build.json`（自编脚本写的标记），以
+**实际链接的那套库**为准。官方预编译包没编 DirectML，那种情况下就算用户打开了「使用
+GPU」也不会把 `dml` 交给 sherpa —— 否则只会打一行 fallback 日志再回落 CPU，等于把开关
+变成假的。
+
+### 9.1 Windows DirectML：构建时下源码 + 自编（`pnpm tauri:build:win`）
+
+官方预编译的 Windows sherpa **没开 DirectML**（`CMakeLists.txt` 里
+`option(SHERPA_ONNX_ENABLE_DIRECTML ... OFF)` 默认关，上游 `windows-x64.yaml` /
+`build-wheels-win-x64.yaml` 也都没传这个开关），而应用**已经**为情绪模型随包了带 DML EP
+的 `onnxruntime.dll`（WinML 2.4.89 内含 ORT 1.27.1）与 `DirectML.dll`。于是只要把 sherpa
+自编一次、把 DML 那段代码编进去，就能复用这两个 DLL，净增量只有 sherpa 自己的 DLL
+（约 5 MB）。
+
+`scripts/build-desktop-sherpa-dml.mjs` 做三件事，**都在构建时**：
+
+1. 按 `Cargo.lock` 里 `sherpa-onnx-sys` 的锁定版本下源码 tarball 到
+   `target/sherpa-onnx-directml/`，解压后核对 `SHERPA_ONNX_VERSION` 一致；
+2. 按 `patches/sherpa-onnx/*.patch` 顺序打补丁 —— 仓库里只存 diff，不留改过的源码树。
+   DirectML 只要 cmake 开关、不需要动 C++，所以该目录现在是空的；将来要改 sherpa 的
+   C++ 时把 `.patch` 丢进去即可（补丁内容变了会自动让缓存失效）；
+3. cmake 自编：`-DSHERPA_ONNX_ENABLE_DIRECTML=ON -DBUILD_SHARED_LIBS=ON -A x64`
+   （必须用 Visual Studio 生成器：sherpa 的 directml cmake 硬性要求
+   `CMAKE_VS_PLATFORM_NAME=X64`）。ORT 走 cmake 的「预装」分支
+   （`SHERPA_ONNXRUNTIME_INCLUDE_DIR` / `SHERPA_ONNXRUNTIME_LIB_DIR`）指向 WinML 包抽出
+   的头文件与 x64 import lib：`scripts/ensure-onnxruntime.mjs` 顺手抽到
+   `src-tauri/binaries/winml-ort/`，版本与运行时那份 DLL 天然一致。注意官方 ORT NuGet 的
+   `build/native/include` 里**没有** `dml_provider_factory.h`，只有 DirectML 版才有。
+
+为什么准备动作必须在 cargo 之前：cargo 的 build script 只能把信息传给**依赖它的**包，
+没法把自己的环境变量注入给依赖 crate 的 build.rs，而上游 `sherpa-onnx-sys` 只认
+`SHERPA_ONNX_LIB_DIR`。所以 `pnpm tauri:build:win` = `node
+scripts/build-desktop-sherpa-dml.mjs --build`：先把库准备好、把 `SHERPA_ONNX_LIB_DIR`
+设进子进程环境，再用 `--features sherpa-shared` 跑 tauri build。首次自编约十几分钟
+（sherpa 全量编译），之后走缓存。
+
+需要：Visual Studio（MSVC + Windows 10 SDK，`dml_provider_factory.h` 要 `d3d12.h`）、
+cmake、网络。**本机（Linux）无法验证这条路径**：编不了也测不了，只能在 Windows 上跑。
+
+### 9.2 打包
+
+- Windows：sherpa 是动态库，DLL 必须跟安装包走。`scripts/build-desktop-sherpa-dml.mjs`
+  调 `scripts/stage-desktop-runtime-libs.mjs`（同一份逻辑也挂在
+  `build.beforeBundleCommand`）把 `sherpa-onnx-*.dll` 暂存到 `src-tauri/.runtime-libs/`，
+  并生成 `--config` 覆盖（`src-tauri/tauri.sherpa-dml.conf.json`）逐文件映射到资源根目录
+  （Windows 只在 exe 同目录找 DLL）。`onnxruntime.dll` / `DirectML.dll` 仍由
+  `tauri.windows.conf.json` 从 `src-tauri/binaries/` 映射。
+- Linux：`scripts/stage-desktop-runtime-libs.mjs` 按可执行文件的 `DT_NEEDED` 把库暂存到
+  `src-tauri/.runtime-libs/`，再由 `tauri.conf.json` 的 `bundle.linux.*.files` 映射到
+  `/usr/lib`。**不能放在可执行文件旁边**：`cargo:rustc-link-arg` 加的 `$ORIGIN` rpath
+  到不了最终二进制（实测无 RPATH/RUNPATH），而加载器不搜可执行文件所在目录。目前 Linux
+  只需要暂存 ort WebGPU 用到的 `libwebgpu_dawn.so`（sherpa 是静态 CPU 库）。
+- macOS / iOS：核心库静态链接，无需暂存。

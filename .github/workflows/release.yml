@@ -142,7 +142,7 @@ jobs:
       #
       # 分发侧由 tauri.linux.conf.json 解决：beforeBundleCommand 调
       # scripts/prepare-linux-libs.mjs（Dawn）与 scripts/stage-desktop-runtime-libs.mjs
-      # （Dawn + sherpa CUDA 运行库），分别落到 /usr/lib/LingChat/lib 与 /usr/lib；
+      # （Dawn 与 sherpa 运行库），分别落到 /usr/lib/LingChat/lib 与 /usr/lib；
       # 可执行文件的 RPATH 由 src-tauri/build.rs 写入 $ORIGIN/../lib/LingChat/lib。
       #
       # 这里额外放到系统库路径，只为让 linuxdeploy 打 AppImage 时能解析该依赖，
