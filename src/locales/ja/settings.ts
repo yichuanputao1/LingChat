@@ -1729,6 +1729,8 @@ export default {
     language: "言語",
     voice: "音声",
     useGpu: "GPU 推論",
+    useGpuWindowsHint:
+      "DirectML ビルド（pnpm tauri:build:win）でのみ GPU を使用します。それ以外は CPU で動作します。",
     parameters: "パラメータ",
     speed: "話速",
     zeroShot: "ゼロショット音声クローン",

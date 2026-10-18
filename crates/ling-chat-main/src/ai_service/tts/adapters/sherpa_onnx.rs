@@ -15,6 +15,16 @@ use sherpa_onnx::{
 use crate::ai_service::tts::provider::TtsAdapter;
 use crate::config::tts::TtsConfig;
 
+/// 本次编译链接进来的 sherpa-onnx 把哪个执行提供方编进去了：`dml`（Windows DirectML
+/// 版，见 scripts/build-desktop-sherpa-dml.mjs）或 `cpu`。
+///
+/// 由本 crate 的 build.rs 读 `SHERPA_ONNX_LIB_DIR/sherpa-build.json` 发射（见
+/// `emit_sherpa_provider`）——以**实际链接的那套库**为准：上游 build.rs 自己下的官方
+/// 预编译包没编 DirectML，此时请求 GPU 只会被静默降级到 CPU，所以那种情况就不该把
+/// provider 交给 sherpa。
+#[cfg(target_os = "windows")]
+const SHERPA_PROVIDER: &str = env!("SHERPA_ONNX_PROVIDER");
+
 pub struct SherpaOnnxAdapter {
     tts: Option<OfflineTts>,
     sid: i32,
@@ -108,11 +118,14 @@ impl SherpaOnnxAdapter {
     /// 根据是否开启 GPU 加速与目标平台，选择 ONNX Runtime 执行提供方。
     ///
     /// 返回 `None` 表示使用 CPU。各平台：
-    /// - Android: `nnapi`（走设备 GPU/NPU）
-    /// - Windows: `dml`（DirectML，无需单独装 CUDA 工具链）
-    /// - macOS: `coreml`
-    /// - Linux x86_64: `cuda`（需 NVIDIA 驱动/运行时，不可用会自动回退 CPU）
-    /// - 其它: CPU
+    /// - Android: `nnapi`（设备后端；官方包的 API 级别会让它降级，见
+    ///   docs/inference-devices.md）
+    /// - Apple（macOS / iOS）: `coreml`
+    /// - Windows: 只有本次链接的 sherpa 是**编了 DirectML 的那份**（用
+    ///   `pnpm tauri:build:win` 打的包，见 scripts/build-desktop-sherpa-dml.mjs）才给
+    ///   `dml`。官方预编译包没编 DirectML，传了只会打一行 fallback 日志然后静默回落
+    ///   CPU —— 那等于把开关变成假的，所以宁可不交。
+    /// - 其它（Linux x86_64 等）: CPU。
     fn provider_for(use_gpu: bool) -> Option<&'static str> {
         if !use_gpu {
             return None;
@@ -123,15 +136,18 @@ impl SherpaOnnxAdapter {
         }
         #[cfg(target_os = "windows")]
         {
-            return Some("dml");
+            if SHERPA_PROVIDER == "dml" {
+                return Some("dml");
+            }
+            tracing::warn!(
+                "Sherpa-ONNX 这份构建没编 DirectML（SHERPA_ONNX_PROVIDER={SHERPA_PROVIDER}），\
+                 本次按 CPU 推理；要 GPU 请用 `pnpm tauri:build:win` 打包"
+            );
+            return None;
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
             return Some("coreml");
-        }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        {
-            return Some("cuda");
         }
         #[allow(unreachable_code)]
         None
@@ -1029,7 +1045,7 @@ mod tests {
     }
 
     /// 完整跑一遍 Matcha 语音合成（覆盖初始化 + generate_voice + WAV 编码），
-    /// 分别验证 CPU 与 GPU(此机无 NVIDIA -> CUDA 失败回退 CPU) 两条路径。
+    /// 分别验证 CPU 与开启 GPU 开关（没有 GPU 后端时回退 CPU）两条路径。
     ///
     /// 依赖真实模型，默认忽略；通过设置 `SHERPA_TEST_MODEL_DIR`（模型目录）
     /// 并用 `-- --ignored` 显式运行。
