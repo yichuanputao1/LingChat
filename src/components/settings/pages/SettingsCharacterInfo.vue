@@ -804,6 +804,7 @@ const sherpaVoiceOptions = computed<FieldOption[]>(() => {
 const gpuUnsupported = computed(() => !isAndroid() && !isIOS() && !isMacOS() && !isWindows());
 const gpuSwitchHint = computed(() => {
   if (isWindows()) return t("settings.sherpa.useGpuWindowsHint");
+  if (isAndroid()) return t("settings.sherpa.useGpuAndroidHint");
   return "";
 });
 
