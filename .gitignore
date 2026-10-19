@@ -160,6 +160,10 @@ data/data_manifest.json
 # Skill Agent 技能库（AI 助手读取的 SKILL.md 技能），随安装包分发的默认资源。
 !data/skills/
 !data/skills/**
+# ZipVoice 中英音素表：随包资源（上游 CI 才生成，模型包里没有），
+# 只在模型缺 lexicon.txt 时写回模型目录。
+!data/third_party/zipvoice/
+!data/third_party/zipvoice/**
 
 # 插件，仅随仓库分发的插件保留。
 # 父目录必须先取反：父目录被排除时，git 无法重新包含它下面的任何文件。
