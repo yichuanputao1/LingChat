@@ -1879,6 +1879,9 @@ export default {
     modelType: "模型類型",
     language: "語言",
     voice: "音色",
+    voiceAll: "全部音色",
+    voiceCount: "共 {n} 個",
+    voiceLoading: "讀取中…",
     useGpu: "GPU 推理",
     useGpuWindowsHint:
       "需要 DirectML 版構建（pnpm tauri:build:win）才會真正走 GPU，否則自動按 CPU 運行。",

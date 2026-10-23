@@ -1742,6 +1742,9 @@ export default {
     modelType: "Model Type",
     language: "Language",
     voice: "Voice",
+    voiceAll: "All voices",
+    voiceCount: "{n} available",
+    voiceLoading: "Loading…",
     useGpu: "GPU inference",
     useGpuWindowsHint:
       "Requires a DirectML build (pnpm tauri:build:win) to actually use the GPU; otherwise it runs on CPU.",

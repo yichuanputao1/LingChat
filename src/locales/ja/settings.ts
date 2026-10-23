@@ -1727,6 +1727,9 @@ export default {
     modelType: "モデル種別",
     language: "言語",
     voice: "音声",
+    voiceAll: "すべての音色",
+    voiceCount: "全 {n} 音色",
+    voiceLoading: "読み込み中…",
     useGpu: "GPU 推論",
     useGpuWindowsHint:
       "DirectML ビルド（pnpm tauri:build:win）でのみ GPU を使用します。それ以外は CPU で動作します。",
