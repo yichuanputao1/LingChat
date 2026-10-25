@@ -90,7 +90,73 @@ fn resolve_data_dir(app: &tauri::AppHandle) -> PathBuf {
 
     // 安装版：Windows %APPDATA%、macOS Application Support、Linux 遵循 XDG
     use tauri::Manager;
-    app.path().app_data_dir().expect("无法解析应用数据目录")
+
+    // Linux 系统安装（deb/rpm/AppImage）：安装包资源是只读的，data 放用户目录，
+    // 并从安装包资源目录播种。
+    #[cfg(target_os = "linux")]
+    {
+        let data_dir = app
+            .path()
+            .app_data_dir()
+            .expect("无法解析应用数据目录")
+            .join("data");
+        prepare_linux_data_dir(app, &data_dir);
+        return data_dir;
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        app.path().app_data_dir().expect("无法解析应用数据目录")
+    }
+}
+
+/// Linux 发布版：把安装包里的只读资源播种到可写的用户数据目录。
+///
+/// 安装包资源位于 `resource_dir()/data/`（deb/rpm 为 `/usr/lib/LingChat/data`，
+/// AppImage 为 AppDir 内同一路径），包含 `.official/` 与 `third_party/`。
+#[cfg(target_os = "linux")]
+fn prepare_linux_data_dir(app: &tauri::AppHandle, data_dir: &std::path::Path) {
+    use tauri::Manager;
+
+    let Ok(resource_dir) = app.path().resource_dir() else {
+        return;
+    };
+    let resource_data = resource_dir.join("data");
+    if !resource_data.exists() {
+        return;
+    }
+
+    // 首次启动（尚未写入 .seeded）：整体复制 .official/ 与 third_party/。
+    if !data_dir.join(".seeded").exists() {
+        if let Err(e) = crate::resource_sync::sync::copy_dir_recursive(&resource_data, data_dir) {
+            tracing::error!("播种用户数据目录失败: {e}");
+        }
+        return;
+    }
+
+    // 后续启动：安装包升级后，把新版本 .official/ 放进数据目录，交给前端增量同步。
+    let resource_official = resource_data.join(".official");
+    if !resource_official.exists() {
+        return;
+    }
+    let resource_manifest = resource_official.join("data_manifest.json");
+    let local_manifest = data_dir.join("data_manifest.json");
+    let newer = match (
+        crate::manifest::DataManifest::load(&resource_manifest),
+        crate::manifest::DataManifest::load(&local_manifest),
+    ) {
+        (Ok(resource), Ok(local)) => resource.data_version > local.data_version,
+        (Ok(_), Err(_)) => true,
+        _ => false,
+    };
+    if newer {
+        if let Err(e) = crate::resource_sync::sync::copy_dir_recursive(
+            &resource_official,
+            &data_dir.join(".official"),
+        ) {
+            tracing::error!("更新 .official 失败: {e}");
+        }
+    }
 }
 
 /// 首次启动时将内嵌资源播种到 data 目录。
