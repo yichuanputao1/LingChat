@@ -584,7 +584,11 @@ mod tests {
     use super::*;
 
     fn processor() -> MessageProcessor {
-        MessageProcessor::new(ProcessorOptions::default(), None)
+        MessageProcessor::new(
+            ProcessorOptions::default(),
+            GameClock::new(Default::default()),
+            None,
+        )
     }
 
     /// 第一个【情绪】标签之前的文本不再被丢掉（并进第一段正文）。
@@ -641,6 +645,7 @@ mod tests {
                 enable_translate: true,
                 ..Default::default()
             },
+            GameClock::new(Default::default()),
             None,
         );
         let segs =
