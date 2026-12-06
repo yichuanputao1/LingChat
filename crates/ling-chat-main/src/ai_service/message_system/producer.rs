@@ -562,7 +562,7 @@ mod tests {
         /// 取出一条已投递的回复（没有则 None）。
         fn take(&mut self) -> Option<(String, usize, bool)> {
             match self.rx.try_recv() {
-                Ok(SentenceItem::Reply(text, index, is_final)) => Some((text, index, is_final)),
+                Ok(SentenceItem::Reply(text, index, is_final, _)) => Some((text, index, is_final)),
                 Ok(SentenceItem::BeforeTools { .. }) => panic!("不应收到栅栏"),
                 Err(_) => None,
             }
