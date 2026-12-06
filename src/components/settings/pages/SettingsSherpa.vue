@@ -1,334 +1,319 @@
 <template>
-  <MenuPage>
-    <MenuItem :title="t('settings.sherpa.title')" size="large">
-      <template #header>
-        <Cpu :size="20" class="text-violet-300" />
-      </template>
-
-      <div class="flex min-h-0 flex-col gap-6">
-        <!-- 模型列表 -->
-        <section class="config-section">
-          <h4 class="section-title">
-            <Package :size="16" />
-            {{ t("settings.sherpa.models") }}
-          </h4>
-          <div class="model-list">
-            <div
-              v-for="model in availableModels"
-              :key="model.id"
-              class="model-item"
-              :class="{ selected: selectedModelId === model.id }"
-              @click="selectModel(model)"
-            >
-              <div class="model-info">
-                <span class="model-name">{{ model.display_name }}</span>
-                <span class="model-meta">
-                  <span v-if="isAsrModel(model)" class="tag-asr">{{
-                    t("settings.sherpa.asrTag")
-                  }}</span>
-                  {{ model.model_type.toUpperCase() }} · {{ model.language }} ·
-                  {{ formatSize(model.size_bytes) }}
-                </span>
-              </div>
-              <div class="model-actions">
-                <button
-                  v-if="!model.installed"
-                  class="btn-icon btn-download"
-                  :disabled="downloading === model.id"
-                  @click.stop="downloadModel(model.id)"
-                >
-                  <Loader2 v-if="downloading === model.id" :size="14" class="spin" />
-                  <Download v-else :size="14" />
-                </button>
-                <button
-                  v-else
-                  class="btn-icon btn-delete"
-                  :disabled="deleting === model.id"
-                  @click.stop="deleteModel(model.id)"
-                >
-                  <Loader2 v-if="deleting === model.id" :size="14" class="spin" />
-                  <Trash2 v-else :size="14" />
-                </button>
-              </div>
-              <div v-if="downloading === model.id" class="model-progress">
-                <div class="progress-track">
-                  <div
-                    class="progress-fill"
-                    :style="{ width: Math.round(progressByModel[model.id] ?? 0) + '%' }"
-                  />
-                </div>
-                <span class="progress-text">{{ Math.round(progressByModel[model.id] ?? 0) }}%</span>
-              </div>
-            </div>
-            <p v-if="availableModels.length === 0" class="no-models">
-              {{ t("settings.sherpa.noModels") }}
-            </p>
+  <div class="flex min-h-0 flex-col gap-6">
+    <!-- 模型列表 -->
+    <section class="config-section">
+      <h4 class="section-title">
+        <Package :size="16" />
+        {{ t("settings.sherpa.models") }}
+      </h4>
+      <div class="model-list">
+        <div
+          v-for="model in availableModels"
+          :key="model.id"
+          class="model-item"
+          :class="{ selected: selectedModelId === model.id }"
+          @click="selectModel(model)"
+        >
+          <div class="model-info">
+            <span class="model-name">{{ model.display_name }}</span>
+            <span class="model-meta">
+              <span v-if="isAsrModel(model)" class="tag-asr">{{
+                t("settings.sherpa.asrTag")
+              }}</span>
+              {{ model.model_type.toUpperCase() }} · {{ model.language }} ·
+              {{ formatSize(model.size_bytes) }}
+            </span>
           </div>
-          <button class="btn-secondary btn-block" @click="openModelManager">
-            <FolderOpen :size="16" /> {{ t("settings.sherpa.manageModels") }}
-          </button>
-        </section>
-
-        <!-- 模型配置 -->
-        <section class="config-section">
-          <h4 class="section-title">
-            <Settings :size="16" />
-            {{ t("settings.sherpa.modelConfig") }}
-          </h4>
-          <div class="config-grid">
-            <div class="config-item">
-              <label class="config-label">{{ t("settings.sherpa.modelType") }}</label>
-              <select v-model="config.model_type" class="config-select">
-                <option value="vits">VITS</option>
-                <option value="fastspeech2">FastSpeech2</option>
-                <option value="matcha">Matcha-TTS</option>
-                <option value="kokoro">Kokoro</option>
-                <option value="kitten">Kitten</option>
-                <option value="zipvoice">ZipVoice</option>
-                <option value="pocket">Pocket TTS</option>
-                <option value="supertonic">Supertonic</option>
-              </select>
-            </div>
-            <div class="config-item">
-              <label class="config-label">{{ t("settings.sherpa.language") }}</label>
-              <select v-model="config.lang" class="config-select">
-                <option value="zh">中文</option>
-                <option value="en">English</option>
-                <option value="ja">日本語</option>
-                <option value="ko">한국어</option>
-              </select>
-            </div>
-            <div class="config-item">
-              <label class="config-label">
-                {{ t("settings.sherpa.voice") }}
-                <span v-if="speakersLoading" class="voice-count">
-                  {{ t("settings.sherpa.voiceLoading") }}
-                </span>
-                <span v-else-if="speakers" class="voice-count">
-                  {{ t("settings.sherpa.voiceCount", { n: speakers.num_speakers }) }}
-                </span>
-              </label>
-              <select v-model="config.voice" class="config-select">
-                <option value="female">
-                  {{ t("settings.characterInfo.fields.sherpaOnnxVoicesFemale") }}
-                </option>
-                <option value="male">
-                  {{ t("settings.characterInfo.fields.sherpaOnnxVoicesMale") }}
-                </option>
-                <option value="child">
-                  {{ t("settings.characterInfo.fields.sherpaOnnxVoicesChild") }}
-                </option>
-                <option value="elderly">
-                  {{ t("settings.characterInfo.fields.sherpaOnnxVoicesElderly") }}
-                </option>
-                <option v-if="voiceNotInList" :value="config.voice">
-                  {{ config.voice }}
-                </option>
-                <optgroup
-                  v-if="speakers && speakers.speakers.length > 0"
-                  :label="t('settings.sherpa.voiceAll')"
-                >
-                  <option
-                    v-for="speaker in speakers.speakers"
-                    :key="speaker.sid"
-                    :value="String(speaker.sid)"
-                  >
-                    {{ speakerLabel(speaker) }}
-                  </option>
-                </optgroup>
-              </select>
-            </div>
-            <div class="config-item">
-              <label class="config-label">{{ t("settings.sherpa.useGpu") }}</label>
-              <label class="toggle-wrapper" :class="{ disabled: gpuUnsupported }">
-                <input
-                  v-model="config.use_gpu"
-                  type="checkbox"
-                  class="toggle-input"
-                  :disabled="gpuUnsupported"
-                />
-                <span class="toggle-track">
-                  <span class="toggle-thumb" />
-                </span>
-              </label>
-              <p v-if="gpuSwitchHint" class="gpu-hint">{{ gpuSwitchHint }}</p>
-            </div>
-          </div>
-        </section>
-
-        <!-- 参数调节 -->
-        <section class="config-section">
-          <h4 class="section-title">
-            <SlidersHorizontal :size="16" />
-            {{ t("settings.sherpa.parameters") }}
-          </h4>
-          <div class="param-grid">
-            <div class="param-item">
-              <div class="param-header">
-                <label class="param-label">{{ t("settings.sherpa.speed") }}</label>
-                <span class="param-value">{{ config.speed.toFixed(1) }}</span>
-              </div>
-              <input
-                v-model.number="config.speed"
-                type="range"
-                min="0.5"
-                max="2.0"
-                step="0.1"
-                class="param-slider"
-              />
-            </div>
-            <div class="param-item">
-              <div class="param-header">
-                <label class="param-label">{{ t("settings.sherpa.numSteps") }}</label>
-                <span class="param-value">{{ config.num_steps }}</span>
-              </div>
-              <input
-                v-model.number="config.num_steps"
-                type="range"
-                min="1"
-                max="10"
-                step="1"
-                class="param-slider"
-              />
-            </div>
-            <div class="param-item">
-              <div class="param-header">
-                <label class="param-label">{{ t("settings.sherpa.guidanceScale") }}</label>
-                <span class="param-value">{{ config.guidance_scale.toFixed(1) }}</span>
-              </div>
-              <input
-                v-model.number="config.guidance_scale"
-                type="range"
-                min="1"
-                max="10"
-                step="0.1"
-                class="param-slider"
-              />
-            </div>
-          </div>
-          <p class="param-hint">{{ t("settings.sherpa.tuningHint") }}</p>
-        </section>
-
-        <!-- 零样本声音克隆 -->
-        <section class="config-section zero-shot-section">
-          <h4 class="section-title">
-            <Wand2 :size="16" />
-            {{ t("settings.sherpa.zeroShot") }}
-          </h4>
-          <p class="section-desc">{{ t("settings.sherpa.zeroShotDesc") }}</p>
-
-          <div class="ref-audio-card" :class="{ active: config.ref_audio_path }">
-            <div class="ref-audio-info">
-              <Mic :size="24" class="ref-audio-icon" />
-              <div v-if="config.ref_audio_path" class="ref-audio-detail">
-                <span class="ref-audio-name">{{ refAudioName }}</span>
-                <span class="ref-audio-status">{{ t("settings.sherpa.refLoaded") }}</span>
-              </div>
-              <div v-else class="ref-audio-detail">
-                <span class="ref-audio-name">{{ t("settings.sherpa.refNone") }}</span>
-                <span class="ref-audio-status">{{ t("settings.sherpa.refImportHint") }}</span>
-              </div>
-            </div>
-            <div class="ref-audio-actions">
-              <!-- 试听已导入的参考音频（导入时已转 WAV） -->
-              <button
-                v-if="config.ref_audio_path"
-                class="btn-secondary"
-                @click="toggleRefAudioPreview"
-              >
-                <Square v-if="refAudioPlaying" :size="16" />
-                <Play v-else :size="16" />
-                {{
-                  refAudioPlaying ? t("settings.sherpa.refStop") : t("settings.sherpa.refListen")
-                }}
-              </button>
-              <button class="btn-secondary" :disabled="importingRefAudio" @click="pickRefAudio">
-                <FolderOpen :size="16" />
-                {{
-                  importingRefAudio
-                    ? t("settings.sherpa.refImporting")
-                    : config.ref_audio_path
-                      ? t("settings.sherpa.refChange")
-                      : t("settings.sherpa.refPick")
-                }}
-              </button>
-              <button
-                v-if="config.ref_audio_path"
-                class="btn-secondary btn-danger"
-                @click="clearRefAudio"
-              >
-                <X :size="16" /> {{ t("settings.sherpa.refClear") }}
-              </button>
-            </div>
-          </div>
-
-          <div v-if="config.ref_audio_path" class="ref-text-group">
-            <div class="ref-text-header">
-              <label class="config-label">{{ t("settings.sherpa.refText") }}</label>
-              <button
-                class="ref-transcribe-btn"
-                :disabled="refTranscribing"
-                @click="transcribeRefAudio"
-              >
-                {{
-                  refTranscribing
-                    ? t("settings.sherpa.refTranscribing")
-                    : t("settings.sherpa.refTranscribe")
-                }}
-              </button>
-            </div>
-            <input
-              v-model="config.ref_text"
-              type="text"
-              class="config-input"
-              :placeholder="t('settings.sherpa.refTextPlaceholder')"
-            />
-          </div>
-        </section>
-
-        <!-- 试听测试 -->
-        <section class="config-section test-section">
-          <h4 class="section-title">
-            <Play :size="16" />
-            {{ t("settings.sherpa.test") }}
-          </h4>
-          <div class="test-row">
-            <input
-              v-model="testText"
-              type="text"
-              class="config-input test-input"
-              :placeholder="t('settings.sherpa.testPlaceholder')"
-            />
+          <div class="model-actions">
             <button
-              class="btn-primary"
-              :disabled="testing || playlist !== null || !selectedModelId"
-              @click="testVoice"
+              v-if="!model.installed"
+              class="btn-icon btn-download"
+              :disabled="downloading === model.id"
+              @click.stop="downloadModel(model.id)"
             >
-              <Loader2 v-if="testing" :size="16" class="spin" />
-              <Play v-else :size="16" />
-              {{ testing ? t("settings.sherpa.synthesizing") : t("settings.sherpa.listen") }}
+              <Loader2 v-if="downloading === model.id" :size="14" class="spin" />
+              <Download v-else :size="14" />
             </button>
             <button
-              v-if="playlist !== null"
-              class="btn-secondary"
-              title="停止播放"
-              @click="stopPreview"
+              v-else
+              class="btn-icon btn-delete"
+              :disabled="deleting === model.id"
+              @click.stop="deleteModel(model.id)"
             >
-              <Square :size="16" />
+              <Loader2 v-if="deleting === model.id" :size="14" class="spin" />
+              <Trash2 v-else :size="14" />
             </button>
           </div>
-          <p v-if="!selectedModelId" class="test-hint">{{ t("settings.sherpa.noModelHint") }}</p>
-        </section>
+          <div v-if="downloading === model.id" class="model-progress">
+            <div class="progress-track">
+              <div
+                class="progress-fill"
+                :style="{ width: Math.round(progressByModel[model.id] ?? 0) + '%' }"
+              />
+            </div>
+            <span class="progress-text">{{ Math.round(progressByModel[model.id] ?? 0) }}%</span>
+          </div>
+        </div>
+        <p v-if="availableModels.length === 0" class="no-models">
+          {{ t("settings.sherpa.noModels") }}
+        </p>
       </div>
-    </MenuItem>
-  </MenuPage>
+      <button class="btn-secondary btn-block" @click="openModelManager">
+        <FolderOpen :size="16" /> {{ t("settings.sherpa.manageModels") }}
+      </button>
+    </section>
+
+    <!-- 模型配置 -->
+    <section class="config-section">
+      <h4 class="section-title">
+        <Settings :size="16" />
+        {{ t("settings.sherpa.modelConfig") }}
+      </h4>
+      <div class="config-grid">
+        <div class="config-item">
+          <label class="config-label">{{ t("settings.sherpa.modelType") }}</label>
+          <select v-model="config.model_type" class="config-select">
+            <option value="vits">VITS</option>
+            <option value="fastspeech2">FastSpeech2</option>
+            <option value="matcha">Matcha-TTS</option>
+            <option value="kokoro">Kokoro</option>
+            <option value="kitten">Kitten</option>
+            <option value="zipvoice">ZipVoice</option>
+            <option value="pocket">Pocket TTS</option>
+            <option value="supertonic">Supertonic</option>
+          </select>
+        </div>
+        <div class="config-item">
+          <label class="config-label">{{ t("settings.sherpa.language") }}</label>
+          <select v-model="config.lang" class="config-select">
+            <option value="zh">中文</option>
+            <option value="en">English</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+          </select>
+        </div>
+        <div class="config-item">
+          <label class="config-label">
+            {{ t("settings.sherpa.voice") }}
+            <span v-if="speakersLoading" class="voice-count">
+              {{ t("settings.sherpa.voiceLoading") }}
+            </span>
+            <span v-else-if="speakers" class="voice-count">
+              {{ t("settings.sherpa.voiceCount", { n: speakers.num_speakers }) }}
+            </span>
+          </label>
+          <select v-model="config.voice" class="config-select">
+            <option value="female">
+              {{ t("settings.characterInfo.fields.sherpaOnnxVoicesFemale") }}
+            </option>
+            <option value="male">
+              {{ t("settings.characterInfo.fields.sherpaOnnxVoicesMale") }}
+            </option>
+            <option value="child">
+              {{ t("settings.characterInfo.fields.sherpaOnnxVoicesChild") }}
+            </option>
+            <option value="elderly">
+              {{ t("settings.characterInfo.fields.sherpaOnnxVoicesElderly") }}
+            </option>
+            <option v-if="voiceNotInList" :value="config.voice">
+              {{ config.voice }}
+            </option>
+            <optgroup
+              v-if="speakers && speakers.speakers.length > 0"
+              :label="t('settings.sherpa.voiceAll')"
+            >
+              <option
+                v-for="speaker in speakers.speakers"
+                :key="speaker.sid"
+                :value="String(speaker.sid)"
+              >
+                {{ speakerLabel(speaker) }}
+              </option>
+            </optgroup>
+          </select>
+        </div>
+        <div class="config-item">
+          <label class="config-label">{{ t("settings.sherpa.useGpu") }}</label>
+          <label class="toggle-wrapper" :class="{ disabled: gpuUnsupported }">
+            <input
+              v-model="config.use_gpu"
+              type="checkbox"
+              class="toggle-input"
+              :disabled="gpuUnsupported"
+            />
+            <span class="toggle-track">
+              <span class="toggle-thumb" />
+            </span>
+          </label>
+          <p v-if="gpuSwitchHint" class="gpu-hint">{{ gpuSwitchHint }}</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 参数调节 -->
+    <section class="config-section">
+      <h4 class="section-title">
+        <SlidersHorizontal :size="16" />
+        {{ t("settings.sherpa.parameters") }}
+      </h4>
+      <div class="param-grid">
+        <div class="param-item">
+          <div class="param-header">
+            <label class="param-label">{{ t("settings.sherpa.speed") }}</label>
+            <span class="param-value">{{ config.speed.toFixed(1) }}</span>
+          </div>
+          <input
+            v-model.number="config.speed"
+            type="range"
+            min="0.5"
+            max="2.0"
+            step="0.1"
+            class="param-slider"
+          />
+        </div>
+        <div class="param-item">
+          <div class="param-header">
+            <label class="param-label">{{ t("settings.sherpa.numSteps") }}</label>
+            <span class="param-value">{{ config.num_steps }}</span>
+          </div>
+          <input
+            v-model.number="config.num_steps"
+            type="range"
+            min="1"
+            max="10"
+            step="1"
+            class="param-slider"
+          />
+        </div>
+        <div class="param-item">
+          <div class="param-header">
+            <label class="param-label">{{ t("settings.sherpa.guidanceScale") }}</label>
+            <span class="param-value">{{ config.guidance_scale.toFixed(1) }}</span>
+          </div>
+          <input
+            v-model.number="config.guidance_scale"
+            type="range"
+            min="1"
+            max="10"
+            step="0.1"
+            class="param-slider"
+          />
+        </div>
+      </div>
+      <p class="param-hint">{{ t("settings.sherpa.tuningHint") }}</p>
+    </section>
+
+    <!-- 零样本声音克隆 -->
+    <section class="config-section zero-shot-section">
+      <h4 class="section-title">
+        <Wand2 :size="16" />
+        {{ t("settings.sherpa.zeroShot") }}
+      </h4>
+      <p class="section-desc">{{ t("settings.sherpa.zeroShotDesc") }}</p>
+
+      <div class="ref-audio-card" :class="{ active: config.ref_audio_path }">
+        <div class="ref-audio-info">
+          <Mic :size="24" class="ref-audio-icon" />
+          <div v-if="config.ref_audio_path" class="ref-audio-detail">
+            <span class="ref-audio-name">{{ refAudioName }}</span>
+            <span class="ref-audio-status">{{ t("settings.sherpa.refLoaded") }}</span>
+          </div>
+          <div v-else class="ref-audio-detail">
+            <span class="ref-audio-name">{{ t("settings.sherpa.refNone") }}</span>
+            <span class="ref-audio-status">{{ t("settings.sherpa.refImportHint") }}</span>
+          </div>
+        </div>
+        <div class="ref-audio-actions">
+          <!-- 试听已导入的参考音频（导入时已转 WAV） -->
+          <button v-if="config.ref_audio_path" class="btn-secondary" @click="toggleRefAudioPreview">
+            <Square v-if="refAudioPlaying" :size="16" />
+            <Play v-else :size="16" />
+            {{ refAudioPlaying ? t("settings.sherpa.refStop") : t("settings.sherpa.refListen") }}
+          </button>
+          <button class="btn-secondary" :disabled="importingRefAudio" @click="pickRefAudio">
+            <FolderOpen :size="16" />
+            {{
+              importingRefAudio
+                ? t("settings.sherpa.refImporting")
+                : config.ref_audio_path
+                  ? t("settings.sherpa.refChange")
+                  : t("settings.sherpa.refPick")
+            }}
+          </button>
+          <button
+            v-if="config.ref_audio_path"
+            class="btn-secondary btn-danger"
+            @click="clearRefAudio"
+          >
+            <X :size="16" /> {{ t("settings.sherpa.refClear") }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="config.ref_audio_path" class="ref-text-group">
+        <div class="ref-text-header">
+          <label class="config-label">{{ t("settings.sherpa.refText") }}</label>
+          <button
+            class="ref-transcribe-btn"
+            :disabled="refTranscribing"
+            @click="transcribeRefAudio"
+          >
+            {{
+              refTranscribing
+                ? t("settings.sherpa.refTranscribing")
+                : t("settings.sherpa.refTranscribe")
+            }}
+          </button>
+        </div>
+        <input
+          v-model="config.ref_text"
+          type="text"
+          class="config-input"
+          :placeholder="t('settings.sherpa.refTextPlaceholder')"
+        />
+      </div>
+    </section>
+
+    <!-- 试听测试 -->
+    <section class="config-section test-section">
+      <h4 class="section-title">
+        <Play :size="16" />
+        {{ t("settings.sherpa.test") }}
+      </h4>
+      <div class="test-row">
+        <input
+          v-model="testText"
+          type="text"
+          class="config-input test-input"
+          :placeholder="t('settings.sherpa.testPlaceholder')"
+        />
+        <button
+          class="btn-primary"
+          :disabled="testing || playlist !== null || !selectedModelId"
+          @click="testVoice"
+        >
+          <Loader2 v-if="testing" :size="16" class="spin" />
+          <Play v-else :size="16" />
+          {{ testing ? t("settings.sherpa.synthesizing") : t("settings.sherpa.listen") }}
+        </button>
+        <button
+          v-if="playlist !== null"
+          class="btn-secondary"
+          title="停止播放"
+          @click="stopPreview"
+        >
+          <Square :size="16" />
+        </button>
+      </div>
+      <p v-if="!selectedModelId" class="test-hint">{{ t("settings.sherpa.noModelHint") }}</p>
+    </section>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import {
-  Cpu,
   Package,
   Settings,
   SlidersHorizontal,
@@ -344,7 +329,6 @@ import {
 } from "@lucide/vue";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { MenuItem, MenuPage } from "../../ui";
 import {
   listSherpaModels,
   listSherpaSpeakers,
@@ -363,6 +347,7 @@ import { audioDialogFilters } from "@/utils/dialogFilters";
 import { useUIStore } from "@/stores/modules/ui/ui";
 
 const { t } = useI18n();
+
 const uiStore = useUIStore();
 
 const availableModels = ref<SherpaOnnxModelRecord[]>([]);
