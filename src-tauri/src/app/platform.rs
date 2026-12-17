@@ -71,7 +71,7 @@ fn android_log_write(msg: &str) {
     use std::ffi::CString;
     use std::os::raw::c_char;
 
-    extern "C" {
+    unsafe extern "C" {
         fn __android_log_write(prio: i32, tag: *const c_char, text: *const c_char) -> i32;
     }
 
